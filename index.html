@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ceramus</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="bg-flash" class="bg-flash"></div>
+
+<audio id="bg-music" loop>
+  <source src="sua_musica.mp3" type="audio/mpeg">
+</audio>
+
+<div class="app">
+  <header>
+    <h1>Ceramus</h1>
+    <div class="subtitle">###</div>
+    
+    <div class="statbar" id="statbar">
+      <span>Pontuação: <b id="stat-score" class="score-highlight">0</b></span>
+      <span>No forno: <b id="stat-deck">15</b></span>
+    </div>
+
+    <div class="economy-actions">
+      <button class="btn secondary small" id="btn-destroy">Quebrar azulejo (-1 pt)</button>
+      <button class="btn secondary small" id="btn-buy" style="display:none;">Comprar peça (-1 pt)</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div class="preview-wrap">
+      <div class="preview-title">Objetivo de Criação</div>
+      <div class="preview-board" id="preview-board"></div>
+    </div>
+
+    <div class="board-wrap">
+      <div class="board" id="board"></div>
+    </div>
+
+    <!-- Novo guia simplificado -->
+    <div class="how-to-play">
+      <h3>Como jogar</h3>
+      <ul>
+        <li>O objetivo é reconstruir todos os 9 painéis do <b>Modelo original</b>.</li>
+        <li>Clique na peça na sua mão para girá-la, depois arraste para o tabuleiro.</li>
+        <li>Você pode sobrepor peças até um limite de 3 níveis de altura por casa.</li>
+        <li>Completar um painel perfeitamente concede <b>+10 pontos</b>.</li>
+        <li>Use seus pontos para quebrar uma peça indesejada ou comprar mais peças se o forno esvaziar.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="hand-wrap">
+    <div class="hand-title">
+      <span>Suas peças</span>
+    </div>
+    <div class="hand" id="hand"></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal" style="display:none;">
+  <div class="modal">
+    <h2>Fornada pronta!</h2>
+    <div class="stars" id="modal-stars"></div>
+    <div class="score-line">Painéis Completos!</div>
+    <button class="btn" id="btn-new-round">Nova fornada</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
