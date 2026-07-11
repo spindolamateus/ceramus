@@ -26,15 +26,18 @@
       <span>No forno: <b id="stat-deck">15</b></span>
     </div>
 
+    <!-- Painel de Ações e Economia Restaurado e Completo -->
     <div class="economy-actions">
-      <button class="btn secondary small" id="btn-destroy">Quebrar azulejo (-1 pt)</button>
-      <button class="btn secondary small" id="btn-buy" style="display:none;">Comprar peça (-1 pt)</button>
+      <button class="btn secondary small" id="btn-undo" disabled>Desfazer (2)</button>
+      <button class="btn secondary small" id="btn-destroy">Quebrar (-1 pt)</button>
+      <button class="btn secondary small" id="btn-buy" disabled>Forno +5 (-5 pts)</button>
+      <button class="btn secondary small" id="btn-restart">Reiniciar</button>
     </div>
   </header>
 
   <div class="layout">
     <div class="preview-wrap">
-      <div class="preview-title">Objetivo de Criação</div>
+      <div class="preview-title">Modelo original</div>
       <div class="preview-board" id="preview-board"></div>
     </div>
 
@@ -42,7 +45,6 @@
       <div class="board" id="board"></div>
     </div>
 
-    <!-- Novo guia simplificado -->
     <div class="how-to-play">
       <h3>Como jogar</h3>
       <ul>
@@ -50,7 +52,7 @@
         <li>Clique na peça na sua mão para girá-la, depois arraste para o tabuleiro.</li>
         <li>Você pode sobrepor peças até um limite de 3 níveis de altura por casa.</li>
         <li>Completar um painel perfeitamente concede <b>+10 pontos</b>.</li>
-        <li>Use seus pontos para quebrar uma peça indesejada ou comprar mais peças se o forno esvaziar.</li>
+        <li>Use seus pontos para quebrar uma peça indesejada ou reabastecer o forno se as peças acabarem.</li>
       </ul>
     </div>
   </div>

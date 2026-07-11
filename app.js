@@ -20,11 +20,12 @@ const SHAPES = {
   L: [[0,2],[1,0],[1,1],[1,2]],
 };
 
-const BOARD_SIZE = 6, ZONE_COUNT = 9, HAND_SIZE = 5, MAX_STACK = 3, TOTAL_START_PIECES = 20;
+const BOARD_SIZE = 6, ZONE_COUNT = 9, HAND_SIZE = 5, MAX_STACK = 3, TOTAL_START_PIECES = 20, MAX_UNDOS = 2;
 let boardCells, zones, zoneOf, deckCount, hand, roundActive;
 let dragIndex = null, isDragging = false, isDestroyMode = false;
+let historyStack = [], undosUsed = 0;
 
-let totalScore = 0;
+let totalScore = 0; // Inicializamos zerado sempre
 
 const bgMusic = document.getElementById('bg-music');
 document.body.addEventListener('click', () => {
@@ -113,9 +114,37 @@ function triggerFlash(tileType) {
   flash.classList.remove('active'); void flash.offsetWidth; flash.classList.add('active');
 }
 
+/* --- SISTEMA DE ESTADO / DESFAZER --- */
+function saveState() {
+  historyStack.push(JSON.stringify({ boardCells, hand, zones, totalScore, deckCount }));
+  updateUndoBtn();
+}
+
+function undo() {
+  if (historyStack.length === 0 || undosUsed >= MAX_UNDOS) return;
+  const state = JSON.parse(historyStack.pop());
+  boardCells = state.boardCells;
+  hand = state.hand;
+  zones = state.zones;
+  totalScore = state.totalScore;
+  deckCount = state.deckCount;
+  
+  undosUsed++;
+  updateUndoBtn();
+  updateScoreUI();
+  render();
+}
+
+function updateUndoBtn() {
+  const btn = document.getElementById('btn-undo');
+  const rem = MAX_UNDOS - undosUsed;
+  btn.textContent = `Desfazer (${rem})`;
+  btn.disabled = historyStack.length === 0 || rem <= 0;
+}
+/* ------------------------------------ */
+
 function updateScoreUI() {
   document.getElementById('stat-score').textContent = totalScore;
-  localStorage.setItem('ceramus_score', totalScore);
   
   const btnDestroy = document.getElementById('btn-destroy');
   const btnBuy = document.getElementById('btn-buy');
@@ -123,12 +152,7 @@ function updateScoreUI() {
   btnDestroy.disabled = totalScore < 1;
   if(totalScore < 1 && isDestroyMode) toggleDestroyMode();
 
-  if (deckCount <= 0 && hand.length < HAND_SIZE) {
-    btnBuy.style.display = 'block';
-    btnBuy.disabled = totalScore < 1;
-  } else {
-    btnBuy.style.display = 'none';
-  }
+  btnBuy.disabled = totalScore < 5;
 }
 
 function evaluateZones() {
@@ -141,14 +165,11 @@ function evaluateZones() {
     
     if (!z.completed) allZonesComplete = false;
 
-    // Se completou agora e não tinha sido premiada, ganha +10
     if (z.completed && !z.awarded) {
       totalScore += 10;
       z.awarded = true;
       if (!flashed) { triggerFlash(z.tileType); flashed = true; }
-    } 
-    // Se foi quebrado e perdeu a perfeição, subtrai os 10 ganhos anteriormente
-    else if (!z.completed && z.awarded) {
+    } else if (!z.completed && z.awarded) {
       totalScore -= 10;
       z.awarded = false;
     }
@@ -170,10 +191,14 @@ function newRound() {
   
   roundActive = true; 
   isDestroyMode = false;
+  historyStack = [];
+  undosUsed = 0;
+
   document.getElementById('board').classList.remove('destroy-mode');
   document.getElementById('btn-destroy').classList.remove('active-danger');
   document.getElementById('modal').style.display = 'none';
   
+  updateUndoBtn();
   updateScoreUI();
   render();
 }
@@ -241,14 +266,14 @@ function renderBoard() {
       cell.addEventListener('dragleave', clearPreview);
       cell.addEventListener('drop', (e) => { if(!isDestroyMode) { e.preventDefault(); attemptPlace(r, c); }});
       
-      // O clique de destruição
       cell.addEventListener('click', () => {
         if (isDestroyMode && totalScore >= 1 && stack.length > 0) {
+          saveState(); // Salva estado antes de quebrar para permitir desfazer
           boardCells[r][c].pop(); 
           totalScore -= 1;
           playTileSound();
           evaluateZones();
-          toggleDestroyMode(); // Desativa imediatamente após o uso
+          toggleDestroyMode();
           render();
         }
       });
@@ -315,6 +340,7 @@ function attemptPlace(r,c) {
   const valid = targets.every(([tr,tc]) => tr>=0 && tr<BOARD_SIZE && tc>=0 && tc<BOARD_SIZE && boardCells[tr][tc].length < MAX_STACK);
   if (!valid) { clearPreview(); return; }
 
+  saveState();
   playTileSound();
 
   targets.forEach(([tr,tc], idx) => {
@@ -358,15 +384,30 @@ function toggleDestroyMode() {
   renderHand();
 }
 
+document.getElementById('btn-undo').addEventListener('click', undo);
+
 document.getElementById('btn-destroy').addEventListener('click', toggleDestroyMode);
 
 document.getElementById('btn-buy').addEventListener('click', () => {
-  if (totalScore >= 1 && deckCount <= 0 && hand.length < HAND_SIZE) {
-    totalScore -= 1;
-    hand.push(makeCard());
+  if (totalScore >= 5) {
+    saveState();
+    totalScore -= 5;
+    deckCount += 5;
+    
+    // Se a mão estiver faltando cartas (porque o forno estava vazio), preenche imediatamente
+    while (hand.length < HAND_SIZE && deckCount > 0) {
+      hand.push(makeCard());
+      deckCount--;
+    }
+    
     updateScoreUI();
     render();
   }
+});
+
+document.getElementById('btn-restart').addEventListener('click', () => {
+  totalScore = 0; // Reinicia a pontuação permanentemente
+  newRound();
 });
 
 function finishRound() {
@@ -375,6 +416,9 @@ function finishRound() {
   document.getElementById('modal').style.display = 'flex';
 }
 
-document.getElementById('btn-new-round').addEventListener('click', newRound);
+document.getElementById('btn-new-round').addEventListener('click', () => {
+  totalScore = 0; 
+  newRound();
+});
 
 newRound();
