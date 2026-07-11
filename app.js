@@ -1,4 +1,3 @@
-// Bloqueia a seleção de texto e comportamento nativo do navegador
 document.body.style.userSelect = 'none';
 document.body.style.webkitUserSelect = 'none';
 
@@ -29,7 +28,6 @@ let boardCells, zones, zoneOf, deckCount, hand, activePiece = null;
 let dragIndex = null, isDragging = false, isDestroyMode = false, isDragCandidate = false;
 let startX = 0, startY = 0;
 
-// Sistema de Desfazer (carga única por ação)
 let lastState = null, totalScore = 0;
 
 const bgMusic = document.getElementById('bg-music');
@@ -173,7 +171,6 @@ function newRound() {
   
   lastState = null;
   document.getElementById('btn-undo').disabled = true;
-  document.getElementById('btn-undo').textContent = 'Desfazer';
   
   document.getElementById('board').classList.remove('destroy-mode');
   document.getElementById('btn-destroy').classList.remove('active-danger');
@@ -209,7 +206,7 @@ function renderBoard() {
     for (let c=0; c<BOARD_SIZE; c++) {
       const stack = boardCells[r][c];
       const cell = document.createElement('div'); cell.className = 'cell';
-      cell.dataset.r = r; cell.dataset.c = c; // Necessário para a detecção do raio-x
+      cell.dataset.r = r; cell.dataset.c = c;
       
       const inner = document.createElement('div'); inner.className = 'cell-inner';
       
@@ -240,10 +237,6 @@ function renderBoard() {
   }
 }
 
-// -----------------------------------------------------------------
-// SISTEMA DE ARRASTE COM DETECÇÃO POR RAIO-X (elementFromPoint)
-// -----------------------------------------------------------------
-
 document.addEventListener('mousemove', (e) => {
   if (isDragCandidate && !activePiece) {
     if (Math.abs(e.clientX - startX) > 5 || Math.abs(e.clientY - startY) > 5) {
@@ -265,7 +258,6 @@ document.addEventListener('mousemove', (e) => {
     activePiece.style.left = (e.clientX + 2) + 'px'; 
     activePiece.style.top = (e.clientY + 2) + 'px'; 
     
-    // Dispara o raio-x ignorando a peça em movimento (ela tem pointer-events: none no CSS)
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const cell = el ? el.closest('.cell') : null;
     
@@ -313,7 +305,6 @@ function previewAt(r,c) {
   const card = hand[dragIndex];
   const targets = card.cells.map(([dr,dc]) => [r+dr, c+dc]);
   
-  // Valida se o pouso é permitido (dentro da tela e sem extrapolar os 3 azulejos de altura)
   const valid = targets.every(([tr,tc]) => tr>=0 && tr<BOARD_SIZE && tc>=0 && tc<BOARD_SIZE && boardCells[tr][tc].length < MAX_STACK);
   
   targets.forEach(([tr,tc]) => {
@@ -358,6 +349,7 @@ function renderHand() {
   const handEl = document.getElementById('hand'); handEl.innerHTML = '';
   hand.forEach((card, idx) => {
     const wrap = document.createElement('div'); wrap.className = 'card';
+    wrap.ondragstart = (e) => { e.preventDefault(); return false; }; 
     
     wrap.addEventListener('mousedown', (e) => { 
       if(!isDestroyMode) { 
@@ -389,6 +381,7 @@ function renderHand() {
   });
 }
 
+/* Event Listeners do UI (Modais e Slider) */
 document.getElementById('btn-undo').addEventListener('click', undo);
 document.getElementById('btn-destroy').addEventListener('click', () => { 
   if(totalScore>=1) { 
@@ -408,5 +401,19 @@ document.getElementById('btn-buy').addEventListener('click', () => {
 });
 document.getElementById('btn-restart').addEventListener('click', newRound);
 document.getElementById('btn-new-round').addEventListener('click', newRound);
+
+// Slider de Zoom
+const zoomSlider = document.getElementById('board-zoom');
+zoomSlider.addEventListener('input', (e) => {
+  document.documentElement.style.setProperty('--cell-size', e.target.value + 'px');
+});
+
+// Modal de Ajuda
+const helpModal = document.getElementById('help-modal');
+document.getElementById('btn-help').addEventListener('click', () => helpModal.style.display = 'flex');
+document.getElementById('close-help').addEventListener('click', () => helpModal.style.display = 'none');
+helpModal.addEventListener('click', (e) => {
+  if (e.target === helpModal) helpModal.style.display = 'none';
+});
 
 newRound();

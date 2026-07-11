@@ -27,7 +27,8 @@
     </div>
 
     <div class="economy-actions">
-      <button class="btn secondary small" id="btn-undo" disabled>Desfazer (2)</button>
+      <button class="btn secondary small" id="btn-help">Como jogar</button>
+      <button class="btn secondary small" id="btn-undo" disabled>Desfazer</button>
       <button class="btn secondary small" id="btn-destroy">Quebrar (-1 pt)</button>
       <button class="btn secondary small" id="btn-buy" disabled>Forno +5 (-5 pts)</button>
       <button class="btn secondary small" id="btn-restart">Reiniciar</button>
@@ -40,19 +41,15 @@
       <div class="preview-board" id="preview-board"></div>
     </div>
 
-    <div class="board-wrap">
-      <div class="board" id="board"></div>
-    </div>
-
-    <div class="how-to-play">
-      <h3>Como jogar</h3>
-      <ul>
-        <li>O objetivo é reconstruir todos os 9 painéis do <b>Modelo original</b>.</li>
-        <li>Clique na peça na sua mão para girá-la, depois arraste para o tabuleiro.</li>
-        <li>Você pode sobrepor peças até um limite de 3 níveis de altura por casa.</li>
-        <li>Completar um painel perfeitamente concede <b>+10 pontos</b>.</li>
-        <li>Use seus pontos para quebrar uma peça indesejada ou reabastecer o forno se as peças acabarem.</li>
-      </ul>
+    <!-- Tabuleiro e Slider de Zoom agrupados -->
+    <div class="board-container">
+      <div class="board-wrap">
+        <div class="board" id="board"></div>
+      </div>
+      <div class="board-controls">
+        <label for="board-zoom">Tamanho do Tabuleiro</label>
+        <input type="range" id="board-zoom" min="40" max="100" value="58">
+      </div>
     </div>
   </div>
 
@@ -64,12 +61,28 @@
   </div>
 </div>
 
+<!-- Modal de Fim de Jogo -->
 <div class="modal-overlay" id="modal" style="display:none;">
   <div class="modal">
     <h2>Fornada pronta!</h2>
     <div class="stars" id="modal-stars">★★★</div>
     <div class="score-line">Painéis Completos!</div>
     <button class="btn" id="btn-new-round">Nova fornada</button>
+  </div>
+</div>
+
+<!-- Modal Como Jogar -->
+<div class="modal-overlay" id="help-modal" style="display:none;">
+  <div class="modal help-content">
+    <button id="close-help" class="close-btn">&times;</button>
+    <h3>Como jogar</h3>
+    <ul>
+      <li>O objetivo é reconstruir todos os 9 painéis do <b>Modelo original</b>.</li>
+      <li>Clique na peça na sua mão para girá-la, depois arraste para o tabuleiro.</li>
+      <li>Você pode sobrepor peças até um limite de 3 níveis de altura por casa.</li>
+      <li>Completar um painel perfeitamente concede <b>+10 pontos</b>.</li>
+      <li>Use seus pontos para quebrar uma peça indesejada ou reabastecer o forno se as peças acabarem.</li>
+    </ul>
   </div>
 </div>
 
