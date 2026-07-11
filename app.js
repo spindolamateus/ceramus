@@ -1,3 +1,7 @@
+// Bloqueia a seleção de texto e comportamento nativo do navegador
+document.body.style.userSelect = 'none';
+document.body.style.webkitUserSelect = 'none';
+
 const TILE_META = {
   A: { name: 'Rubro Solar', color: '#c32b2b' },
   B: { name: 'Azul Real', color: '#2b4c8c' },
@@ -20,16 +24,17 @@ const SHAPES = {
   L: [[0,2],[1,0],[1,1],[1,2]],
 };
 
-const BOARD_SIZE = 6, ZONE_COUNT = 9, HAND_SIZE = 5, MAX_STACK = 3, TOTAL_START_PIECES = 20, MAX_UNDOS = 2;
-let boardCells, zones, zoneOf, deckCount, hand, roundActive;
-let dragIndex = null, isDragging = false, isDestroyMode = false;
-let historyStack = [], undosUsed = 0;
+const BOARD_SIZE = 6, ZONE_COUNT = 9, HAND_SIZE = 5, MAX_STACK = 3, TOTAL_START_PIECES = 20;
+let boardCells, zones, zoneOf, deckCount, hand, activePiece = null;
+let dragIndex = null, isDragging = false, isDestroyMode = false, isDragCandidate = false;
+let startX = 0, startY = 0;
 
-let totalScore = 0; // Inicializamos zerado sempre
+// Sistema de Desfazer (carga única por ação)
+let lastState = null, totalScore = 0;
 
 const bgMusic = document.getElementById('bg-music');
-document.body.addEventListener('click', () => {
-  if (bgMusic.paused) { bgMusic.volume = 0.4; bgMusic.play().catch(() => {}); }
+document.body.addEventListener('click', () => { 
+  if (bgMusic.paused) { bgMusic.volume = 0.4; bgMusic.play().catch(() => {}); } 
 }, { once: true });
 
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -49,8 +54,7 @@ function playTileSound() {
 function rotateShape(cells) {
   const maxR = Math.max(...cells.map(c => c[0]));
   let rot = cells.map(([r,c]) => [c, maxR - r]);
-  const minR = Math.min(...rot.map(c => c[0]));
-  const minC = Math.min(...rot.map(c => c[1]));
+  const minR = Math.min(...rot.map(c => c[0])); const minC = Math.min(...rot.map(c => c[1]));
   return rot.map(([r,c]) => [r - minR, c - minC]);
 }
 
@@ -66,12 +70,6 @@ function makeCard() {
   const shapeName = keys[Math.floor(Math.random()*keys.length)];
   return { id: cardIdCounter++, shapeName, cells: SHAPES[shapeName].map(c => [...c]), tiles: shuffle(TILE_TYPES) };
 }
-
-const FALLBACK_LAYOUT = (() => { 
-  const zc = [];
-  for (let br=0; br<BOARD_SIZE; br+=2) for (let bc=0; bc<BOARD_SIZE; bc+=2) zc.push({ cells: [[br,bc],[br,bc+1],[br+1,bc],[br+1,bc+1]] });
-  return zc;
-})();
 
 function generateRandomLayout() {
   const N = BOARD_SIZE, DIRS = [[-1,0],[1,0],[0,-1],[0,1]];
@@ -105,7 +103,6 @@ function generateRandomLayout() {
       return zc.map(cells => ({ cells }));
     }
   }
-  return FALLBACK_LAYOUT;
 }
 
 function triggerFlash(tileType) {
@@ -114,99 +111,82 @@ function triggerFlash(tileType) {
   flash.classList.remove('active'); void flash.offsetWidth; flash.classList.add('active');
 }
 
-/* --- SISTEMA DE ESTADO / DESFAZER --- */
 function saveState() {
-  historyStack.push(JSON.stringify({ boardCells, hand, zones, totalScore, deckCount }));
-  updateUndoBtn();
+  lastState = JSON.stringify({ boardCells, hand, zones, totalScore, deckCount });
+  const btn = document.getElementById('btn-undo');
+  btn.disabled = false;
 }
 
-function undo() {
-  if (historyStack.length === 0 || undosUsed >= MAX_UNDOS) return;
-  const state = JSON.parse(historyStack.pop());
-  boardCells = state.boardCells;
-  hand = state.hand;
-  zones = state.zones;
-  totalScore = state.totalScore;
+function undo(e) {
+  if (e) { e.preventDefault(); e.stopPropagation(); }
+  if (!lastState) return;
+  
+  const state = JSON.parse(lastState);
+  boardCells = state.boardCells; 
+  hand = state.hand; 
+  zones = state.zones; 
+  totalScore = state.totalScore; 
   deckCount = state.deckCount;
   
-  undosUsed++;
-  updateUndoBtn();
-  updateScoreUI();
+  lastState = null; 
+  document.getElementById('btn-undo').disabled = true;
+  
+  updateScoreUI(); 
   render();
 }
 
-function updateUndoBtn() {
-  const btn = document.getElementById('btn-undo');
-  const rem = MAX_UNDOS - undosUsed;
-  btn.textContent = `Desfazer (${rem})`;
-  btn.disabled = historyStack.length === 0 || rem <= 0;
-}
-/* ------------------------------------ */
-
 function updateScoreUI() {
   document.getElementById('stat-score').textContent = totalScore;
-  
-  const btnDestroy = document.getElementById('btn-destroy');
-  const btnBuy = document.getElementById('btn-buy');
-  
-  btnDestroy.disabled = totalScore < 1;
-  if(totalScore < 1 && isDestroyMode) toggleDestroyMode();
-
-  btnBuy.disabled = totalScore < 5;
+  document.getElementById('btn-destroy').disabled = totalScore < 1;
+  document.getElementById('btn-buy').disabled = totalScore < 5;
 }
 
 function evaluateZones() {
   let flashed = false;
-  let allZonesComplete = true;
-
   zones.forEach(z => {
     const matchCount = z.cells.filter(([zr,zc]) => topOf(zr,zc) === z.tileType).length;
     z.completed = (matchCount === 4);
     
-    if (!z.completed) allZonesComplete = false;
-
-    if (z.completed && !z.awarded) {
-      totalScore += 10;
-      z.awarded = true;
-      if (!flashed) { triggerFlash(z.tileType); flashed = true; }
-    } else if (!z.completed && z.awarded) {
-      totalScore -= 10;
-      z.awarded = false;
+    if (z.completed && !z.awarded) { 
+      totalScore += 10; 
+      z.awarded = true; 
+      if (!flashed) { triggerFlash(z.tileType); flashed = true; } 
+    }
+    else if (!z.completed && z.awarded) { 
+      totalScore -= 10; 
+      z.awarded = false; 
     }
   });
-
   updateScoreUI();
-  return allZonesComplete;
+  return zones.every(z => z.completed);
 }
 
 function newRound() {
   boardCells = Array.from({length:BOARD_SIZE}, () => Array.from({length:BOARD_SIZE}, () => []));
-  const layout = generateRandomLayout();
-  const tilesForZones = shuffle(Array.from({length:ZONE_COUNT}, (_,i) => TILE_TYPES[i % TILE_TYPES.length]));
-  zones = layout.map((z, i) => ({ id:i, cells: z.cells, tileType: tilesForZones[i], completed:false, awarded:false }));
+  zones = generateRandomLayout().map((z, i) => ({ id:i, cells: z.cells, tileType: shuffle(TILE_TYPES)[0], completed:false, awarded:false }));
   zoneOf = {}; zones.forEach((z, zi) => z.cells.forEach(([r,c]) => zoneOf[r+','+c] = zi));
   
   hand = Array.from({length:HAND_SIZE}, () => makeCard());
   deckCount = TOTAL_START_PIECES - HAND_SIZE;
+  isDestroyMode = false; 
+  totalScore = 0;
   
-  roundActive = true; 
-  isDestroyMode = false;
-  historyStack = [];
-  undosUsed = 0;
-
+  lastState = null;
+  document.getElementById('btn-undo').disabled = true;
+  document.getElementById('btn-undo').textContent = 'Desfazer';
+  
   document.getElementById('board').classList.remove('destroy-mode');
   document.getElementById('btn-destroy').classList.remove('active-danger');
   document.getElementById('modal').style.display = 'none';
   
-  updateUndoBtn();
-  updateScoreUI();
+  updateScoreUI(); 
   render();
 }
 
 const topOf = (r,c) => boardCells[r][c].length ? boardCells[r][c][boardCells[r][c].length-1] : null;
 
 function render() {
-  renderPreview(); renderBoard(); renderHand(); 
+  renderPreview(); renderBoard(); renderHand();
   document.getElementById('stat-deck').textContent = deckCount;
   updateScoreUI();
 }
@@ -216,15 +196,8 @@ function renderPreview() {
   for (let r=0; r<BOARD_SIZE; r++) {
     for (let c=0; c<BOARD_SIZE; c++) {
       const zi = zoneOf[r+','+c], zone = zones[zi];
-      const cell = document.createElement('div'); cell.className = 'preview-cell';
-      if (zone.completed) cell.classList.add('completed');
-
-      const sides = { top:[r-1,c], bottom:[r+1,c], left:[r,c-1], right:[r,c+1] };
-      const style = [];
-      for (const [side, [nr,nc]] of Object.entries(sides)) {
-        if (nr<0||nr>=BOARD_SIZE||nc<0||nc>=BOARD_SIZE || zoneOf[nr+','+nc] !== zi) style.push(`border-${side}: 2px solid #ddd`);
-      }
-      cell.innerHTML = `<div class="preview-cell-inner" style="${style.join(';')}">${TILE_SVG[zone.tileType]}</div>`;
+      const cell = document.createElement('div'); cell.className = 'preview-cell' + (zone.completed ? ' completed' : '');
+      cell.innerHTML = `<div class="preview-cell-inner">${TILE_SVG[zone.tileType]}</div>`;
       el.appendChild(cell);
     }
   }
@@ -234,97 +207,120 @@ function renderBoard() {
   const board = document.getElementById('board'); board.innerHTML = '';
   for (let r=0; r<BOARD_SIZE; r++) {
     for (let c=0; c<BOARD_SIZE; c++) {
-      const zi = zoneOf[r+','+c], zone = zones[zi], stack = boardCells[r][c];
+      const stack = boardCells[r][c];
       const cell = document.createElement('div'); cell.className = 'cell';
-      cell.dataset.r = r; cell.dataset.c = c;
+      cell.dataset.r = r; cell.dataset.c = c; // Necessário para a detecção do raio-x
       
-      const sides = { top:[r-1,c], bottom:[r+1,c], left:[r,c-1], right:[r,c+1] };
-      const style = [];
-      for (const [side, [nr,nc]] of Object.entries(sides)) {
-        if (nr<0||nr>=BOARD_SIZE||nc<0||nc>=BOARD_SIZE || zoneOf[nr+','+nc] !== zi) style.push(`border-${side}: 2px solid #ccc`);
-      }
-      cell.style.cssText = style.join(';');
-
       const inner = document.createElement('div'); inner.className = 'cell-inner';
-      if (stack.length === 0) {
-        inner.innerHTML = `<div class="layer ghost-icon">${TILE_SVG[zone.tileType]}</div>`;
-      } else {
-        stack.forEach((t, idx) => {
-          const layer = document.createElement('div'); layer.className = 'layer';
-          layer.style.zIndex = idx+1; layer.innerHTML = TILE_SVG[t];
-          inner.appendChild(layer);
-        });
-        if (stack.length > 1) {
-          inner.innerHTML += `<div class="stack-badge">×${stack.length}</div>`;
-          if (stack.length >= MAX_STACK) cell.classList.add('stack-full');
-        }
-      }
       
+      if (stack.length > 0) { 
+        stack.forEach((t, i) => { const l = document.createElement('div'); l.className='layer'; l.innerHTML=TILE_SVG[t]; l.style.zIndex=i+1; inner.appendChild(l); }); 
+        if (stack.length > 1) inner.innerHTML += `<div class="stack-badge">×${stack.length}</div>`;
+      } else {
+        inner.innerHTML = `<div class="layer ghost-icon">${TILE_SVG[zones[zoneOf[r+','+c]].tileType]}</div>`;
+      }
       cell.appendChild(inner);
-
-      cell.addEventListener('dragover', (e) => { if(!isDestroyMode) { e.preventDefault(); previewAt(r, c); }});
-      cell.addEventListener('dragleave', clearPreview);
-      cell.addEventListener('drop', (e) => { if(!isDestroyMode) { e.preventDefault(); attemptPlace(r, c); }});
       
       cell.addEventListener('click', () => {
         if (isDestroyMode && totalScore >= 1 && stack.length > 0) {
-          saveState(); // Salva estado antes de quebrar para permitir desfazer
+          saveState(); 
           boardCells[r][c].pop(); 
-          totalScore -= 1;
-          playTileSound();
+          totalScore -= 1; 
+          playTileSound(); 
           evaluateZones();
-          toggleDestroyMode();
+          
+          isDestroyMode = false; 
+          document.getElementById('board').classList.remove('destroy-mode'); 
+          document.getElementById('btn-destroy').classList.remove('active-danger');
           render();
         }
       });
-
       board.appendChild(cell);
     }
   }
 }
 
-function renderHand() {
-  const handEl = document.getElementById('hand'); handEl.innerHTML = '';
-  hand.forEach((card, idx) => {
-    const maxR = Math.max(...card.cells.map(c=>c[0])) + 1, maxC = Math.max(...card.cells.map(c=>c[1])) + 1;
-    const wrap = document.createElement('div'); wrap.className = 'card'; wrap.draggable = !isDestroyMode;
-    
-    wrap.addEventListener('dragstart', (e) => { dragIndex = idx; isDragging = true; });
-    wrap.addEventListener('dragend', () => { clearPreview(); setTimeout(() => isDragging = false, 50); });
+// -----------------------------------------------------------------
+// SISTEMA DE ARRASTE COM DETECÇÃO POR RAIO-X (elementFromPoint)
+// -----------------------------------------------------------------
 
-    wrap.addEventListener('click', (e) => {
-      if (isDragging || isDestroyMode) return;
-      card.cells = rotateShape(card.cells); render();
-    });
-
-    const shapeEl = document.createElement('div'); shapeEl.className = 'card-shape';
-    shapeEl.style.gridTemplateColumns = `repeat(${maxC}, 1fr)`; shapeEl.style.gridTemplateRows = `repeat(${maxR}, 1fr)`;
-
-    for (let r=0; r<maxR; r++) {
-      for (let c=0; c<maxC; c++) {
-        const foundIdx = card.cells.findIndex(([cr,cc]) => cr===r && cc===c);
-        const cellEl = document.createElement('div');
-        cellEl.className = foundIdx === -1 ? 'card-cell empty' : 'card-cell';
-        if (foundIdx !== -1) cellEl.innerHTML = TILE_SVG[card.tiles[foundIdx]];
-        shapeEl.appendChild(cellEl);
+document.addEventListener('mousemove', (e) => {
+  if (isDragCandidate && !activePiece) {
+    if (Math.abs(e.clientX - startX) > 5 || Math.abs(e.clientY - startY) > 5) {
+      isDragging = true;
+      const handCards = document.querySelectorAll('#hand .card');
+      const wrap = handCards[dragIndex];
+      if (wrap) {
+        activePiece = wrap.cloneNode(true);
+        activePiece.className = 'dragging-piece';
+        activePiece.style.left = (e.clientX + 2) + 'px';
+        activePiece.style.top = (e.clientY + 2) + 'px';
+        document.body.appendChild(activePiece);
+        wrap.style.opacity = '0';
       }
     }
-    wrap.appendChild(shapeEl);
-    handEl.appendChild(wrap);
-  });
-}
+  }
+
+  if (activePiece) { 
+    activePiece.style.left = (e.clientX + 2) + 'px'; 
+    activePiece.style.top = (e.clientY + 2) + 'px'; 
+    
+    // Dispara o raio-x ignorando a peça em movimento (ela tem pointer-events: none no CSS)
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const cell = el ? el.closest('.cell') : null;
+    
+    if (cell) {
+      const r = parseInt(cell.dataset.r);
+      const c = parseInt(cell.dataset.c);
+      previewAt(r, c);
+    } else {
+      clearPreview();
+    }
+  }
+});
+
+document.addEventListener('mouseup', (e) => {
+  isDragCandidate = false;
+  
+  if (activePiece) {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const cell = el ? el.closest('.cell') : null;
+    let placed = false;
+    
+    if (cell) {
+      const r = parseInt(cell.dataset.r);
+      const c = parseInt(cell.dataset.c);
+      placed = attemptPlace(r, c);
+    }
+    
+    activePiece.remove(); activePiece = null; clearPreview();
+    
+    if (!placed && dragIndex !== null) {
+      const handCards = document.querySelectorAll('#hand .card');
+      if(handCards[dragIndex]) handCards[dragIndex].style.opacity = '1';
+    }
+    setTimeout(() => { isDragging = false; dragIndex = null; }, 50);
+  } else if (dragIndex !== null && !isDragging && !isDestroyMode) {
+    hand[dragIndex].cells = rotateShape(hand[dragIndex].cells);
+    render();
+    dragIndex = null;
+  }
+});
 
 function previewAt(r,c) {
   clearPreview();
   if (dragIndex === null) return;
   const card = hand[dragIndex];
   const targets = card.cells.map(([dr,dc]) => [r+dr, c+dc]);
+  
+  // Valida se o pouso é permitido (dentro da tela e sem extrapolar os 3 azulejos de altura)
   const valid = targets.every(([tr,tc]) => tr>=0 && tr<BOARD_SIZE && tc>=0 && tc<BOARD_SIZE && boardCells[tr][tc].length < MAX_STACK);
   
   targets.forEach(([tr,tc]) => {
-    if (tr<0||tr>=BOARD_SIZE||tc<0||tc>=BOARD_SIZE) return;
-    const el = document.querySelector(`.cell[data-r="${tr}"][data-c="${tc}"]`);
-    if (el) el.classList.add(valid ? 'ghost-valid' : 'ghost-invalid');
+    if (tr>=0 && tr<BOARD_SIZE && tc>=0 && tc<BOARD_SIZE) {
+      const el = document.querySelector(`.cell[data-r="${tr}"][data-c="${tc}"]`);
+      if (el) el.classList.add(valid ? 'ghost-valid' : 'ghost-invalid');
+    }
   });
 }
 
@@ -332,93 +328,85 @@ function clearPreview() {
   document.querySelectorAll('.cell.ghost-valid, .cell.ghost-invalid').forEach(el => el.classList.remove('ghost-valid','ghost-invalid'));
 }
 
-function attemptPlace(r,c) {
-  if (!roundActive || dragIndex === null) return;
-  const card = hand[dragIndex];
-  const targets = card.cells.map(([dr,dc]) => [r+dr, c+dc]);
+function attemptPlace(r, c) {
+  if (dragIndex === null) return false;
+  const card = hand[dragIndex]; const targets = card.cells.map(([dr,dc]) => [r+dr, c+dc]);
   
-  const valid = targets.every(([tr,tc]) => tr>=0 && tr<BOARD_SIZE && tc>=0 && tc<BOARD_SIZE && boardCells[tr][tc].length < MAX_STACK);
-  if (!valid) { clearPreview(); return; }
-
-  saveState();
+  if (!targets.every(([tr,tc]) => tr>=0 && tr<BOARD_SIZE && tc>=0 && tc<BOARD_SIZE && boardCells[tr][tc].length < MAX_STACK)) return false;
+  
+  saveState(); 
   playTileSound();
-
-  targets.forEach(([tr,tc], idx) => {
-    boardCells[tr][tc].push(card.tiles[idx]);
-  });
+  
+  targets.forEach(([tr,tc], i) => boardCells[tr][tc].push(card.tiles[i]));
   
   hand.splice(dragIndex, 1);
-  if (deckCount > 0) {
-    hand.push(makeCard());
-    deckCount--;
-  }
-
-  const allZonesComplete = evaluateZones(); 
+  if (deckCount > 0) { hand.push(makeCard()); deckCount--; }
+  
+  if (evaluateZones()) setTimeout(() => { document.getElementById('modal').style.display = 'flex'; }, 300);
   
   dragIndex = null;
-  clearPreview();
   render();
-
+  
   targets.forEach(([tr,tc]) => {
     const el = document.querySelector(`.cell[data-r="${tr}"][data-c="${tc}"] .cell-inner`);
     if(el) { el.classList.remove('drop-anim'); void el.offsetWidth; el.classList.add('drop-anim'); }
   });
-
-  if (allZonesComplete) setTimeout(finishRound, 300);
+  return true;
 }
 
-function toggleDestroyMode() {
-  if (totalScore < 1 && !isDestroyMode) return;
-  isDestroyMode = !isDestroyMode;
-  
-  const btn = document.getElementById('btn-destroy');
-  const board = document.getElementById('board');
-  
-  if (isDestroyMode) {
-    btn.classList.add('active-danger');
-    board.classList.add('destroy-mode');
-  } else {
-    btn.classList.remove('active-danger');
-    board.classList.remove('destroy-mode');
-  }
-  renderHand();
+function renderHand() {
+  const handEl = document.getElementById('hand'); handEl.innerHTML = '';
+  hand.forEach((card, idx) => {
+    const wrap = document.createElement('div'); wrap.className = 'card';
+    
+    wrap.addEventListener('mousedown', (e) => { 
+      if(!isDestroyMode) { 
+        dragIndex = idx;
+        isDragCandidate = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        isDragging = false;
+      } 
+    });
+    
+    const shapeEl = document.createElement('div'); shapeEl.className = 'card-shape';
+    const maxR = Math.max(...card.cells.map(c=>c[0])) + 1;
+    const maxC = Math.max(...card.cells.map(c=>c[1])) + 1;
+    shapeEl.style.gridTemplateColumns = `repeat(${maxC}, 1fr)`;
+    shapeEl.style.gridTemplateRows = `repeat(${maxR}, 1fr)`;
+
+    for (let r=0; r<maxR; r++) {
+      for (let c=0; c<maxC; c++) {
+        const i = card.cells.findIndex(cell => cell[0] === r && cell[1] === c);
+        const cellEl = document.createElement('div');
+        cellEl.className = i === -1 ? 'card-cell empty' : 'card-cell';
+        if (i !== -1) cellEl.innerHTML = TILE_SVG[card.tiles[i]];
+        shapeEl.appendChild(cellEl);
+      }
+    }
+    
+    wrap.appendChild(shapeEl); handEl.appendChild(wrap);
+  });
 }
 
 document.getElementById('btn-undo').addEventListener('click', undo);
-
-document.getElementById('btn-destroy').addEventListener('click', toggleDestroyMode);
-
-document.getElementById('btn-buy').addEventListener('click', () => {
-  if (totalScore >= 5) {
+document.getElementById('btn-destroy').addEventListener('click', () => { 
+  if(totalScore>=1) { 
+    isDestroyMode = !isDestroyMode; 
+    document.getElementById('board').classList.toggle('destroy-mode'); 
+    document.getElementById('btn-destroy').classList.toggle('active-danger'); 
+  } 
+});
+document.getElementById('btn-buy').addEventListener('click', () => { 
+  if (totalScore >= 5) { 
     saveState();
-    totalScore -= 5;
-    deckCount += 5;
-    
-    // Se a mão estiver faltando cartas (porque o forno estava vazio), preenche imediatamente
-    while (hand.length < HAND_SIZE && deckCount > 0) {
-      hand.push(makeCard());
-      deckCount--;
-    }
-    
-    updateScoreUI();
-    render();
-  }
+    totalScore -= 5; 
+    deckCount += 5; 
+    while (hand.length < HAND_SIZE && deckCount > 0) { hand.push(makeCard()); deckCount--; } 
+    updateScoreUI(); render(); 
+  } 
 });
-
-document.getElementById('btn-restart').addEventListener('click', () => {
-  totalScore = 0; // Reinicia a pontuação permanentemente
-  newRound();
-});
-
-function finishRound() {
-  roundActive = false; 
-  document.getElementById('modal-stars').innerHTML = '★★★';
-  document.getElementById('modal').style.display = 'flex';
-}
-
-document.getElementById('btn-new-round').addEventListener('click', () => {
-  totalScore = 0; 
-  newRound();
-});
+document.getElementById('btn-restart').addEventListener('click', newRound);
+document.getElementById('btn-new-round').addEventListener('click', newRound);
 
 newRound();
