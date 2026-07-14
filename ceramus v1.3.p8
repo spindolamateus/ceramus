@@ -1,11 +1,16 @@
 -- configuraれせれこo
 board_size = 6
 max_stack = 3
+deck_max = 15 -- teto do deck: comprar nunca passa disso
+
+-- mapeamento explicito: cor da zona no modelo -> tipo de tile exigido
+-- (indice = valor em zones[x][y], valor = tile que satisfaz a zona)
+-- o sprite do modelo e' sempre 16 + zone_to_tile[...], entao a arte
+-- do sprite n e do sprite 16+n precisam ser o mesmo tile
+zone_to_tile = {1, 2, 3, 4}
 
 state_title    = 0
 state_game     = 1
-state_win      = 2
-state_gameover = 3
 
 ui = {
     -- score
@@ -168,7 +173,12 @@ function update_game()
     end
 
     if game_won or game_lost then
-        if btnp(4) or btnp(5) then _init() end
+        -- volta ao title sem re-registrar menuitem nem re-rodar setup
+        if btnp(4) or btnp(5) then
+            reset_game()
+            game_state = state_title
+            music(0)
+        end
         return
     end
     
@@ -279,7 +289,7 @@ function draw_game()
         for y=1, board_size do
             local px = mini_x + (x-1)*mini_gap
             local py = mini_y + (y-1)*mini_gap
-            local spr_id = 16 + zones[x][y]
+            local spr_id = 16 + zone_to_tile[zones[x][y]]
             local sx_m = (spr_id % 16) * 8
             local sy_m = flr(spr_id / 16) * 8
             
@@ -455,25 +465,7 @@ end
 function rotate_piece()
     if #hand == 0 or trash_mode then return end
     local p = hand[selected_idx]
-    local new_shape = {}
-    
-    local min_x, min_y = 99, 99
-    
-    for i=1, #p.shape do
-        local nx = -p.shape[i][2]
-        local ny = p.shape[i][1]
-        add(new_shape, {nx, ny})
-        
-        if nx < min_x then min_x = nx end
-        if ny < min_y then min_y = ny end
-    end
-    
-    for i=1, #new_shape do
-        new_shape[i][1] -= min_x
-        new_shape[i][2] -= min_y
-    end
-    
-    p.shape = new_shape
+    p.shape = rotate_shape(p.shape)
     sfx(0)
 end
 
@@ -509,11 +501,19 @@ function fill_hand()
 end
 
 function buy_piece_deck()
-    if score >= 1 then
+    -- menuitem pode chamar isto fora do jogo: ignora nesses casos
+    if game_state ~= state_game or game_won or game_lost then return end
+
+    if score >= 1 and deck_count < deck_max then
         score -= 1
         deck_count += 1
         fill_hand()
         sfx(4)
+        check_game_over()
+    else
+        -- sem ponto ou deck no teto
+        error_timer = 10
+        sfx(2)
     end
 end
 
@@ -527,7 +527,7 @@ function get_points_for_placement(cx, cy, piece)
         
         local current_height = #board[nx][ny]
         local piece_color = piece.tiles[i]
-        local target_color = zones[nx][ny] -- pega a cor alvo do 'model'
+        local target_color = zone_to_tile[zones[nx][ny]] -- tile que o 'model' exige aqui
         
         -- sれは pontua se a cor da peれせa for igual れき cor do modelo naquela posiれせれこo
         if piece_color == target_color then
@@ -542,17 +542,81 @@ function get_points_for_placement(cx, cy, piece)
     return points 
 end
 
-function check_win_condition()
-    if score >= 50 and not game_won then 
-        game_won = true 
-        music(-1) -- para a mれむsica de fundo
-        sfx(5) -- toca fanfarra de vitれはria
+-- rotaciona uma shape 90 graus sem mexer em estado global
+-- (mesma matematica de rotate_piece, mas devolve uma copia)
+function rotate_shape(shape)
+    local ns = {}
+    local min_x, min_y = 99, 99
+    for i=1, #shape do
+        local nx = -shape[i][2]
+        local ny = shape[i][1]
+        add(ns, {nx, ny})
+        if nx < min_x then min_x = nx end
+        if ny < min_y then min_y = ny end
     end
+    for i=1, #ns do
+        ns[i][1] -= min_x
+        ns[i][2] -= min_y
+    end
+    return ns
 end
 
+-- existe alguma ancora do tabuleiro onde esta shape encaixa?
+-- (shapes normalizadas tem offsets >= 0, entao basta checar o limite superior)
+function shape_fits_somewhere(shape)
+    for x=1, board_size do
+        for y=1, board_size do
+            local ok = true
+            for i=1, #shape do
+                local nx = x + shape[i][1]
+                local ny = y + shape[i][2]
+                if nx > board_size or ny > board_size or #board[nx][ny] >= max_stack then
+                    ok = false
+                    break
+                end
+            end
+            if ok then return true end
+        end
+    end
+    return false
+end
+
+-- alguma peca da mao encaixa em algum lugar, em alguma rotacao?
+function any_piece_fits()
+    for h=1, #hand do
+        local s = hand[h].shape
+        for r=1, 4 do
+            if shape_fits_somewhere(s) then return true end
+            s = rotate_shape(s)
+        end
+    end
+    return false
+end
+
+-- vitoria unica: replicar 100% o modelo
+-- (toda celula com pilha e topo igual ao tile exigido pela zona)
+function check_win_condition()
+    if game_won or game_lost then return end
+    for x=1, board_size do
+        for y=1, board_size do
+            local stack = board[x][y]
+            if #stack == 0 or stack[#stack] ~= zone_to_tile[zones[x][y]] then
+                return
+            end
+        end
+    end
+    game_won = true
+    music(-1) -- para a mれむsica de fundo
+    sfx(5) -- toca fanfarra de vitれはria
+end
+
+-- derrota (sem resgate):
+--   (a) travou: nenhuma peca da mao encaixa no tabuleiro
+--   (b) deck zerou: o deck nunca pode chegar a 0
 function check_game_over()
-    if #hand == 0 and deck_count == 0 and not game_lost then 
-        game_lost = true 
+    if game_won or game_lost then return end
+    if deck_count <= 0 or not any_piece_fits() then
+        game_lost = true
         music(-1) -- para a mれむsica de fundo
         sfx(6) -- toca tristeza do game over
     end
